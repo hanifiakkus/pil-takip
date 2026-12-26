@@ -29,6 +29,7 @@ class Reading:
     full: bool = False
     connected: bool = True
     detail: str = ""
+    parts: dict = field(default_factory=dict)  # left/right/case -> {"percent", "charging"[, "seen"]}
     raw: dict = field(default_factory=dict)
 
 
@@ -486,6 +487,115 @@ def poll_soundcore(hids, cfg):
 
 
 # --------------------------------------------------------------------------------------------
+# Google Fast Pair Message Stream: kulaklığın sol / sağ / kutu pili. Kanal açık tutulur, kulaklık seviyeyi
+# bağlanınca ve her değişimde kendisi gönderir; cihaza hiçbir şey yazılmaz.
+# Çerçeve: [grup][kod][len16 BE][veri]; grup 3 kod 3 = pil, bayt başına üst bit şarj, alt 7 bit yüzde, 0x7F = bilgi yok
+# https://developers.google.com/nearby/fast-pair/specifications/extensions/messagestream
+# --------------------------------------------------------------------------------------------
+_FP_UUID = "df21fe2c-2515-4fdb-8886-f12c4d67927c"
+_FP_RETRY = 300      # kanal açılamazsa tekrar deneme aralığı (sn)
+_FP_REFRESH = 1800   # bu kadar süre haber gelmezse kanalı yeniden aç
+_fp = {}  # mac -> _FastPair
+
+
+def _fp_byte(b):
+    return None if b & 0x7F > 100 else {"percent": b & 0x7F, "charging": bool(b & 0x80)}
+
+
+class _FastPair:
+    def __init__(self, mac):
+        self.mac, self.sock, self.buf = mac, None, b""
+        self.pods, self.case = {}, None
+        self.heard, self.retry_at = 0.0, 0.0
+
+    def close(self):
+        if self.sock:
+            self.sock.close()
+        self.sock, self.buf = None, b""
+
+    def _open(self):
+        import socket
+        s = None
+        try:
+            ch = _sdp_rfcomm_channel(self.mac, bytes.fromhex(_FP_UUID.replace("-", "")))
+            if ch is None:
+                raise OSError("Fast Pair kanalı yok")
+            s = socket.socket(socket.AF_BLUETOOTH, socket.SOCK_STREAM, socket.BTPROTO_RFCOMM)
+            s.settimeout(5)
+            s.connect((self.mac, ch))
+        except OSError as e:
+            log.debug("fast pair %s: %s", self.mac, e)
+            if s:
+                s.close()
+            self.retry_at = time.monotonic() + _FP_RETRY
+            return
+        self.sock, self.buf, self.heard = s, b"", time.monotonic()
+        # İlk pil mesajı bağlantıdan ~0,2 sn sonra gelir.
+        end = time.monotonic() + 1.5
+        while self.sock and not self.pods and time.monotonic() < end:
+            self._drain(0.3)
+
+    def _drain(self, timeout):
+        """Birikmiş mesajları oku; bağlantı kapandıysa soketi bırak."""
+        self.sock.settimeout(timeout)
+        while True:
+            try:
+                d = self.sock.recv(1024)
+            except (TimeoutError, BlockingIOError):
+                return
+            except OSError:
+                d = b""
+            if not d:
+                self.close()
+                return
+            self.feed(d)
+            self.sock.settimeout(0)
+
+    def feed(self, data):
+        self.buf += data
+        while len(self.buf) >= 4:
+            n = 4 + (self.buf[2] << 8 | self.buf[3])
+            if len(self.buf) < n:
+                return
+            group, code, p = self.buf[0], self.buf[1], self.buf[4:n]
+            self.buf = self.buf[n:]
+            if (group, code) != (3, 3) or len(p) != 3:
+                continue
+            self.heard = time.monotonic()
+            log.debug("fast pair %s: %s", self.mac, _hex(p))
+            self.pods = {k: v for k, v in (("left", _fp_byte(p[0])), ("right", _fp_byte(p[1]))) if v}
+            case = _fp_byte(p[2])
+            if case:
+                self.case = dict(case, seen=int(time.time()))
+            elif self.case:
+                self.case["charging"] = False  # kutu artık bildirmiyor: son yüzde kalır, şarj bilgisi eskidir
+
+    def poll(self):
+        if self.sock and time.monotonic() - self.heard > _FP_REFRESH:
+            self.close()
+        if self.sock:
+            self._drain(0)
+        if not self.sock:
+            self.pods = {}
+            if time.monotonic() >= self.retry_at:
+                self._open()
+        if not self.pods:
+            return {}
+        return dict(self.pods, **({"case": dict(self.case)} if self.case else {}))
+
+
+def _fp_parts(mac):
+    return _fp.setdefault(mac, _FastPair(mac)).poll()
+
+
+def _fp_disconnected(connected):
+    for mac, f in _fp.items():
+        if mac not in connected:
+            f.close()
+            f.pods, f.retry_at = {}, 0.0  # kutunun son değeri kalır
+
+
+# --------------------------------------------------------------------------------------------
 # PASİF kaynaklar: çekirdeğin power_supply düğümleri ve BlueZ Battery1. Cihaza hiçbir şey yazılmaz.
 # --------------------------------------------------------------------------------------------
 _PS = "/sys/class/power_supply"
@@ -548,6 +658,8 @@ def poll_bluez(hids, cfg):
     except (OSError, subprocess.SubprocessError, ValueError, KeyError, IndexError) as e:
         log.debug("bluez: %s", e)
         return []
+    _fp_disconnected({i["org.bluez.Device1"]["Address"]["data"] for i in objs.values()
+                      if i.get("org.bluez.Device1", {}).get("Connected", {}).get("data")})
     res = []
     for path, ifs in objs.items():
         dev, bat = ifs.get("org.bluez.Device1"), ifs.get("org.bluez.Battery1")
@@ -558,7 +670,16 @@ def poll_bluez(hids, cfg):
         if mac.upper() in {d["mac"].upper() for d in cfg.get("soundcore", [])}:
             continue  # kendi sürücüsü okuyor (BlueZ'un değeri sabit/şüpheli)
         rid = f"bt:{mac}"
+        kind = _BT_KIND.get(dev.get("Icon", {}).get("data", ""), "other")
+        parts, charging = {}, False
+        if kind == "headset" and _FP_UUID in dev.get("UUIDs", {}).get("data", []):
+            parts = _fp_parts(mac)
+            pods = [parts[k] for k in ("left", "right") if k in parts]
+            if pods:
+                # Kullanımdaki (şarjda olmayan) kulaklıkların en düşüğü; ikisi de kutudaysa hepsinin en düşüğü.
+                pct = min(p["percent"] for p in ([p for p in pods if not p["charging"]] or pods))
+                charging = all(p["charging"] for p in pods)
         res.append(Reading(id=rid, name=cfg.get("names", {}).get(rid, dev.get("Alias", {}).get("data", mac)),
-                           kind=_BT_KIND.get(dev.get("Icon", {}).get("data", ""), "other"),
-                           percent=pct if isinstance(pct, int) else None, detail="Bluetooth"))
+                           kind=kind, percent=pct if isinstance(pct, int) else None, charging=charging,
+                           detail="Bluetooth", parts=parts))
     return res

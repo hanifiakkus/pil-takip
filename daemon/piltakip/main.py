@@ -73,7 +73,7 @@ class State:
                 "percent": r.percent if r.connected else None, "approx": r.approx,
                 "charging": r.charging and not asleep and not fake_chg, "full": r.full and not asleep and not fake_chg,
                 "asleep": asleep and r.connected, "connected": r.connected,
-                "caption": "", "detail": r.detail,
+                "caption": "", "detail": r.detail, "parts": r.parts,
                 "last_seen": int(k["seen"]),
             })
         _assign_captions(devices, cfg)

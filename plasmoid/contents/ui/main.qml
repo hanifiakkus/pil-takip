@@ -42,15 +42,17 @@ PlasmoidItem {
     // ---- Yardımcılar ---------------------------------------------------
     readonly property var kindOrder: ({ headset: 0, mouse: 1, keyboard: 2, gamepad: 3, speaker: 4, other: 5 })
 
-    function kindIcon(kind) {
-        switch (kind) {
-        case "headset":  return ["audio-headset-symbolic", "audio-headset"];
-        case "mouse":    return ["input-mouse-symbolic", "input-mouse"];
-        case "keyboard": return ["input-keyboard-symbolic", "input-keyboard"];
-        case "gamepad":  return ["input-gaming-symbolic", "input-gamepad-symbolic"];
-        case "speaker":  return ["audio-speakers-symbolic", "audio-speakers"];
-        default:         return ["battery-symbolic", "battery-good-symbolic"];
-        }
+    // Çubuk ve açılan panel aynı simgeleri kullanır (contents/icons).
+    function iconName(d) {
+        const p = d.parts || {};
+        if (p.left || p.right)
+            return "earbuds";
+        return kindOrder[d.kind] !== undefined ? d.kind : "other";
+    }
+
+    // "piltakip-" öneki şart: "mouse.svg" gibi adlarda ikon temasının simgesi yükleniyor.
+    function iconUrl(name) {
+        return Qt.resolvedUrl("../icons/piltakip-" + name + ".svg");
     }
 
     function sortDevices(list) {
@@ -85,8 +87,7 @@ PlasmoidItem {
             const connected = d.connected !== false;
             if (!connected && !showDisc)
                 continue;
-            const ic = kindIcon(d.kind);
-            const v = { icon: ic[0], fallback: ic[1], text: "", textRole: "",
+            const v = { icon: iconUrl(iconName(d)), text: "", textRole: "",
                         suffix: "", suffixRole: "", caption: String(d.caption || "").slice(0, 3),
                         dim: false };
             if (!connected) {
@@ -108,51 +109,54 @@ PlasmoidItem {
             out.push(v);
         }
         if (out.length === 0)
-            return [{ icon: "battery-symbolic", fallback: "battery-good-symbolic",
-                      text: "", textRole: "", suffix: "", suffixRole: "", caption: "", dim: true }];
+            return [{ icon: iconUrl("other"), text: "", textRole: "", suffix: "", suffixRole: "", caption: "", dim: true }];
         return out;
     }
 
-    function deviceLine(d) {
-        const flags = [];
-        if (d.connected === false) {
-            flags.push("bağlı değil");
-        } else {
-            if (d.charging) flags.push("şarj oluyor");
-            if (d.full) flags.push("dolu");
-            if (d.asleep) flags.push("uyuyor");
+    // ---- Açılan panel ----------------------------------------------------
+    readonly property var rows: serviceDown ? [] : buildRows(devices, lowThreshold)
+
+    function partsText(d) {
+        const parts = d.parts || {};
+        const out = [];
+        for (const [key, label] of [["left", "Sol"], ["right", "Sağ"], ["case", "Kutu"]]) {
+            const p = parts[key];
+            if (!p)
+                continue;
+            let t = label + "\u00A0" + p.percent + "%" + (p.charging ? "\u00A0⚡\uFE0E" : "");
+            // Kutu yalnız kulaklık içindeyken bildirir; eski değerin saatini yaz.
+            if (p.seen && stateObj.updated - p.seen > 300) {
+                const at = new Date(p.seen * 1000);
+                t += "\u00A0(" + pad2(at.getHours()) + ":" + pad2(at.getMinutes()) + ")";
+            }
+            out.push(t);
         }
-        let line = String(d.name || d.id || "Bilinmeyen cihaz") + ": " + percentText(d);
-        if (flags.length)
-            line += " (" + flags.join(", ") + ")";
-        if (d.detail)
-            line += " — " + String(d.detail);
-        return line;
+        return out.join(" · ");
+    }
+
+    function buildRows(devs, low) {
+        const out = devs.map(d => {
+            const connected = d.connected !== false;
+            const known = connected && hasPercent(d);
+            const parts = connected ? partsText(d) : "";
+            const info = [];
+            if (connected && d.charging) info.push("Şarj oluyor");
+            if (connected && d.full) info.push("Dolu");
+            if (connected && d.asleep) info.push("Uyuyor");
+            if (parts) info.push(parts);
+            return { icon: iconUrl(iconName(d)), name: String(d.name || d.id || "Bilinmeyen cihaz"),
+                     detail: info.join(" · "), text: connected ? percentText(d) : "Bağlı değil",
+                     level: known ? Number(d.percent) : null, charging: connected && !!d.charging,
+                     low: known && !d.charging && Number(d.percent) <= low,
+                     dim: !connected || !!d.asleep, offline: !connected };
+        });
+        // Bağlı olmayanlar en sonda, gerisi pili en az olandan başlar.
+        out.sort((a, b) => a.offline !== b.offline ? (a.offline ? 1 : -1)
+                                                   : (a.level === null ? 101 : a.level) - (b.level === null ? 101 : b.level));
+        return out;
     }
 
     function pad2(n) { return (n < 10 ? "0" : "") + n; }
-
-    readonly property string lastUpdateText: {
-        if (!stateObj || !isFinite(Number(stateObj.updated)) || Number(stateObj.updated) <= 0)
-            return "";
-        const t = new Date(Number(stateObj.updated) * 1000);
-        return "Son güncelleme: " + pad2(t.getHours()) + ":" + pad2(t.getMinutes()) + ":" + pad2(t.getSeconds());
-    }
-
-    readonly property var tooltipLines: {
-        const lines = [];
-        if (serviceDown) {
-            lines.push("Pil Takip servisi çalışmıyor");
-        } else if (devices.length === 0) {
-            lines.push("Cihaz bulunamadı");
-        } else {
-            for (const d of devices)
-                lines.push(deviceLine(d));
-        }
-        if (lastUpdateText)
-            lines.push(lastUpdateText);
-        return lines;
-    }
 
     // ---- Dosya okuma ---------------------------------------------------
     function shellQuote(s) {
@@ -227,9 +231,9 @@ PlasmoidItem {
 
     // ---- Görünüm -------------------------------------------------------
     preferredRepresentation: compactRepresentation
-    toolTipMainText: "Pil Takip"
-    toolTipSubText: tooltipLines.join("\n")
-    toolTipTextFormat: Text.PlainText
+    // Üzerine gelince bilgi çıkmasın, yalnız tıklayınca panel açılsın. Boş yazı ipucunu kapatır.
+    toolTipMainText: ""
+    toolTipSubText: ""
 
     compactRepresentation: MouseArea {
         id: compact
@@ -289,35 +293,46 @@ PlasmoidItem {
     // Not: ColumnLayout'un kendi Layout.* değerini kendi implicitHeight'ına bağlamak Qt 6.8'de
     // sizeHint özyinelemesiyle plasmashell'i çökertiyordu; dışta düz Item, boyut içteki yerleşimden.
     fullRepresentation: Item {
-        Layout.minimumWidth: Kirigami.Units.gridUnit * 16
-        Layout.preferredWidth: Math.max(Kirigami.Units.gridUnit * 16, popupCol.implicitWidth)
-        Layout.minimumHeight: popupCol.implicitHeight
-        Layout.preferredHeight: popupCol.implicitHeight
+        // Plasma penceresinin kendi kenar boşluğu da var; burada az tut.
+        readonly property int pad: Kirigami.Units.smallSpacing
+        readonly property int wantedWidth: Kirigami.Units.gridUnit * 16
 
-    ColumnLayout {
-        id: popupCol
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.top: parent.top
-        spacing: Kirigami.Units.smallSpacing
+        Layout.minimumWidth: wantedWidth
+        Layout.preferredWidth: wantedWidth
+        Layout.maximumWidth: wantedWidth
+        Layout.minimumHeight: popupCol.implicitHeight + 2 * pad
+        Layout.preferredHeight: popupCol.implicitHeight + 2 * pad
+        Layout.maximumHeight: popupCol.implicitHeight + 2 * pad
 
-        Kirigami.Heading {
-            level: 4
-            text: "Pil Takip"
-            Layout.fillWidth: true
-        }
+        Column {
+            id: popupCol
+            x: parent.pad
+            y: parent.pad
+            width: parent.width - 2 * parent.pad
+            spacing: Math.round(Kirigami.Units.gridUnit * 0.75)
 
-        Repeater {
-            model: root.tooltipLines
-            delegate: PlasmaComponents3.Label {
-                required property var modelData
-                required property int index
-                text: modelData
+            Kirigami.Heading {
+                level: 3
+                text: "Cihazlar"
+                font.bold: true
+            }
+
+            PlasmaComponents3.Label {
+                visible: root.rows.length === 0
+                width: parent.width
                 wrapMode: Text.Wrap
-                opacity: (root.lastUpdateText !== "" && index === root.tooltipLines.length - 1) ? 0.7 : 1.0
-                Layout.fillWidth: true
+                opacity: 0.7
+                text: root.serviceDown ? "Pil Takip servisi çalışmıyor" : "Cihaz bulunamadı"
+            }
+
+            Repeater {
+                model: root.rows
+                delegate: PanelRow {
+                    required property var modelData
+                    entry: modelData
+                    width: popupCol.width
+                }
             }
         }
-    }
     }
 }

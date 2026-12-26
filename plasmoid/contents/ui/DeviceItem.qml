@@ -40,8 +40,9 @@ GridLayout {
             anchors.fill: parent
             source: item.entry.icon || "battery-good-symbolic"
             fallback: item.entry.fallback || "battery-good-symbolic"
-            // Sembolik simgeleri metin rengiyle boya ki yazıyla aynı tonda olsun.
-            isMask: String(source).endsWith("-symbolic")
+            roundToIconSize: false
+            // Simgeleri metin rengiyle boya ki yazıyla aynı tonda olsun.
+            isMask: true
             color: Kirigami.Theme.textColor
         }
 
