@@ -1,0 +1,11 @@
+--- src/drivers/logitech.cpp.orig	2026-11-19 17:25:30.659208313 +0300
++++ src/drivers/logitech.cpp	2026-11-19 17:25:30.660326148 +0300
+@@ -280,7 +280,7 @@
+         s.graceSec = idx == 0xFF ? 0 : 1800;  // receiver devices drop off the link while sleeping
+         s.kind = passthrough ? DeviceKind::Mouse : GuessKind(s.name);
+ 
+-        int r = h.Request(idx, 0x00, 0x10 | kSwId, { 0, 0, 0x5A }, p, err, false, 400);
++        int r = h.Request(idx, 0x00, 0x10 | kSwId, { 0, 0, 0x5A }, p, err, false, 2500);  // local patch: sleeping Bolt mouse needs >400 ms to wake
+         bool found = false;
+         if (r == 1 && p.size() >= 3 && p[0] >= 2) {
+             ReadNameAndType20(h, idx, s);

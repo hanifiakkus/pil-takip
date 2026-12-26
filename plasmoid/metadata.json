@@ -1,0 +1,18 @@
+{
+    "KPackageStructure": "Plasma/Applet",
+    "KPlugin": {
+        "Authors": [
+            {
+                "Name": "Pil Takip"
+            }
+        ],
+        "Category": "System Information",
+        "Description": "Kablosuz cihazların pil seviyelerini panelde gösterir",
+        "Icon": "battery-good-symbolic",
+        "Id": "org.piltakip.bar",
+        "License": "GPL-2.0+",
+        "Name": "Pil Takip",
+        "Version": "1.0"
+    },
+    "X-Plasma-API-Minimum-Version": "6.0"
+}

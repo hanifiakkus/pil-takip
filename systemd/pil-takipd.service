@@ -1,0 +1,22 @@
+[Unit]
+Description=Pil Takip - kablosuz cihaz pil servisi
+After=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 -m piltakip
+WorkingDirectory=%h/.local/lib/pil-takip
+Environment=PYTHONDONTWRITEBYTECODE=1
+Restart=on-failure
+RestartSec=10
+# hidraw okuma, headsetcontrol, BlueZ; sistemi kısıtla
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=%t
+# İnternet yok: sadece yerel (D-Bus), Bluetooth (Soundcore RFCOMM/SDP) ve netlink (udev)
+RestrictAddressFamilies=AF_UNIX AF_BLUETOOTH AF_NETLINK
+LockPersonality=yes
+RestrictRealtime=yes
+
+[Install]
+WantedBy=default.target

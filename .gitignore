@@ -1,0 +1,5 @@
+__pycache__/
+*.pyc
+yedek-*/
+# ucuncu taraf kaynak kodu
+reference/batteryhub-*/

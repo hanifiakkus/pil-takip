@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<kcfg xmlns="http://www.kde.org/standards/kcfg/1.0"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.kde.org/standards/kcfg/1.0
+      http://www.kde.org/standards/kcfg/1.0/kcfg.xsd">
+  <kcfgfile name=""/>
+  <group name="General">
+    <entry name="lowThreshold" type="Int">
+      <label>Düşük pil eşiği (yüzde)</label>
+      <default>15</default>
+      <min>5</min>
+      <max>50</max>
+    </entry>
+    <entry name="showDisconnected" type="Bool">
+      <label>Bağlı olmayan cihazları göster</label>
+      <default>false</default>
+    </entry>
+    <entry name="iconsAbove" type="Bool">
+      <label>Simgeler yüzdelerin üstünde</label>
+      <default>false</default>
+    </entry>
+    <entry name="statePath" type="String">
+      <label>Durum dosyası yolu (boşsa $XDG_RUNTIME_DIR/pil-takip/state.json)</label>
+      <default></default>
+    </entry>
+  </group>
+</kcfg>

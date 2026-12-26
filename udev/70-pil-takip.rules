@@ -1,0 +1,22 @@
+# pil-takip: oturumdaki kullanıcıya SADECE pil okumak için gereken vendor HID arayüzlerinde erişim.
+# Eşleşme DEVPATH ile: ".../<usb-port>:1.<arayüz>/0003:<VID>:<PID>.*" -> tek bir arayüz.
+# Klavye/fare tuş arayüzleri bilerek dahil DEĞİL (tuş vuruşları açığa çıkmasın).
+
+# Logitech Bolt alıcısı 046D:C548 (HID++), BatteryHub'dan devralındı: arayüz 2
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", DEVPATH=="*:1.2/0003:046D:C548.*", TAG+="uaccess"
+
+# AJAZZ AJ159 Pro dongle 3151:402D
+#   arayüz 2: FFFF:0002 64 byte feature (durum sorgusu F7)
+#   arayüz 1: tüketici/sistem tuşları + FFFF:0001 input rapor 05 (pasif pil yayını olabilir)
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", DEVPATH=="*:1.2/0003:3151:402D.*", TAG+="uaccess"
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", DEVPATH=="*:1.1/0003:3151:402D.*", TAG+="uaccess"
+
+# AULA F75 Max 2.4G dongle 05AC:024F, arayüz 3: FF60:0061 32 byte (SONiX pil sorgusu). Arayüz 0 (klavye) YOK.
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", DEVPATH=="*:1.3/0003:05AC:024F.*", TAG+="uaccess"
+
+# Beitong BTP-KP70B XInput dongle 20BC:5160, arayüz 1: 00FF:0003 report 02 (iControl temel bilgi)
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", DEVPATH=="*:1.1/0003:20BC:5160.*", TAG+="uaccess"
+
+# Anker Soundcore Motion+ (QTIL QCC3031) USB 0A12:4007: BİLEREK ERİŞİM YOK.
+# Arayüz 2, Qualcomm ADK "HID datalink" = AHI (yapılandırma/test) + Upgrade/DFU kanalı; pil komutu yok,
+# yanlış yazma brick/fabrika sıfırlama riski. Pil Bluetooth RFCOMM (Soundcore protokolü) ile okunacak.
